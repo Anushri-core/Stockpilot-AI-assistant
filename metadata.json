@@ -1,0 +1,6 @@
+{
+  "name": "StockPilot AI — Smart Inventory Management",
+  "description": "Smarter Stock. Better Decisions. An intelligent dark-mode command center for campus stationery inventory management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

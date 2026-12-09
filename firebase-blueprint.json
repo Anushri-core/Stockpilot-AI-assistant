@@ -1,0 +1,258 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "A campus stationery inventory item with SKU, stock balance, reorder threshold, and pricing.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the shop owner",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the stationery product",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "sku": {
+          "type": "string",
+          "description": "Unique uppercase SKU code (e.g., NB001)",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "description": "Stationery product category",
+          "maxLength": 48,
+          "enum": [
+            "Notebooks & Paper",
+            "Writing Supplies",
+            "School Essentials",
+            "Art Supplies",
+            "Office Supplies",
+            "Accessories",
+            "Pens & Writing",
+            "Art & Drafting",
+            "Desk & Office",
+            "Filing & Folders"
+          ]
+        },
+        "stock": {
+          "type": "integer",
+          "description": "Current available quantity in whole units (>= 0)"
+        },
+        "reorderLevel": {
+          "type": "integer",
+          "description": "Threshold at or below which low-stock alert triggers (>= 0)"
+        },
+        "unitPrice": {
+          "type": "number",
+          "description": "Unit selling price (>= 0)"
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Optional custom product image URL (empty string for default category studio photo)",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when product was created"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when product was last updated"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "sku",
+        "category",
+        "stock",
+        "reorderLevel",
+        "unitPrice",
+        "imageUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Movement": {
+      "title": "Movement",
+      "description": "Immutable stock-in or stock-out transaction log synchronized with product stock balances.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the shop owner",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "description": "Identifier of the associated product document",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "description": "Product name snapshot at time of transaction",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "sku": {
+          "type": "string",
+          "description": "SKU code snapshot at time of transaction",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "description": "Stock movement direction",
+          "enum": ["in", "out"]
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Positive whole number of units added or sold (> 0)"
+        },
+        "previousStock": {
+          "type": "integer",
+          "description": "Stock balance immediately prior to this transaction (>= 0)"
+        },
+        "resultingStock": {
+          "type": "integer",
+          "description": "Stock balance immediately after this transaction (>= 0)"
+        },
+        "note": {
+          "type": "string",
+          "description": "Reference note or invoice memo",
+          "maxLength": 240
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp of when the transaction occurred"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp verifying write time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "productId",
+        "productName",
+        "sku",
+        "type",
+        "quantity",
+        "previousStock",
+        "resultingStock",
+        "note",
+        "timestamp",
+        "createdAt"
+      ]
+    },
+    "SkuLock": {
+      "title": "SkuLock",
+      "description": "Atomic uniqueness lock document keyed by {ownerId}__{sku} preventing duplicate SKUs.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the shop owner",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "description": "Product document ID owning this SKU",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sku": {
+          "type": "string",
+          "description": "Locked uppercase SKU code",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the SKU lock was created"
+        }
+      },
+      "required": ["ownerId", "productId", "sku", "createdAt"]
+    },
+    "ShopSettings": {
+      "title": "ShopSettings",
+      "description": "Per-user campus shop preferences and initialization state.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the shop owner",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "shopName": {
+          "type": "string",
+          "description": "Display name of the campus stationery shop",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "currencySymbol": {
+          "type": "string",
+          "description": "Currency symbol used across pricing displays",
+          "enum": ["₹", "$", "€"]
+        },
+        "defaultReorderLevel": {
+          "type": "integer",
+          "description": "Default reorder level prefilled when adding new products (>= 0)"
+        },
+        "initialized": {
+          "type": "boolean",
+          "description": "Whether initial localStorage migration or store setup has completed"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last settings update"
+        }
+      },
+      "required": [
+        "ownerId",
+        "shopName",
+        "currencySymbol",
+        "defaultReorderLevel",
+        "initialized",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Stationery product catalog documents owned by authenticated shop managers."
+    },
+    "/movements/{movementId}": {
+      "schema": { "$ref": "#/entities/Movement" },
+      "description": "Append-only stock-in and stock-out transaction history records."
+    },
+    "/skuLocks/{skuLockId}": {
+      "schema": { "$ref": "#/entities/SkuLock" },
+      "description": "Atomic SKU uniqueness registry keyed by {ownerId}__{SKU}."
+    },
+    "/shopSettings/{userId}": {
+      "schema": { "$ref": "#/entities/ShopSettings" },
+      "description": "Per-user shop configuration and migration sentinel document."
+    }
+  }
+}

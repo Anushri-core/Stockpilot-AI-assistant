@@ -1,0 +1,336 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // 3. Domain Validation Blueprints (Synchronized with firebase-blueprint.json)
+    function isValidCategory(category) {
+      return category is string &&
+        category.size() <= 48 &&
+        category in [
+          'Notebooks & Paper',
+          'Writing Supplies',
+          'School Essentials',
+          'Art Supplies',
+          'Office Supplies',
+          'Accessories',
+          'Pens & Writing',
+          'Art & Drafting',
+          'Desk & Office',
+          'Filing & Folders'
+        ];
+    }
+
+    function isValidSku(sku) {
+      return sku is string &&
+        sku.size() >= 1 &&
+        sku.size() <= 32 &&
+        sku.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function isValidProductFields(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'sku',
+          'category',
+          'stock',
+          'reorderLevel',
+          'unitPrice',
+          'imageUrl',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'sku',
+          'category',
+          'stock',
+          'reorderLevel',
+          'unitPrice',
+          'imageUrl',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        isValidSku(data.sku) &&
+        isValidCategory(data.category) &&
+        data.stock is int && data.stock >= 0 &&
+        data.reorderLevel is int && data.reorderLevel >= 0 &&
+        (data.unitPrice is int || data.unitPrice is float) && data.unitPrice >= 0 &&
+        data.imageUrl is string && data.imageUrl.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMovementFields(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'productId',
+          'productName',
+          'sku',
+          'type',
+          'quantity',
+          'previousStock',
+          'resultingStock',
+          'note',
+          'timestamp',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'productId',
+          'productName',
+          'sku',
+          'type',
+          'quantity',
+          'previousStock',
+          'resultingStock',
+          'note',
+          'timestamp',
+          'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.productId) &&
+        data.productName is string && data.productName.size() >= 2 && data.productName.size() <= 120 &&
+        isValidSku(data.sku) &&
+        data.type is string && data.type in ['in', 'out'] &&
+        data.quantity is int && data.quantity > 0 &&
+        data.previousStock is int && data.previousStock >= 0 &&
+        data.resultingStock is int && data.resultingStock >= 0 &&
+        (
+          (data.type == 'in' && data.resultingStock == data.previousStock + data.quantity) ||
+          (data.type == 'out' && data.previousStock >= data.quantity && data.resultingStock == data.previousStock - data.quantity)
+        ) &&
+        data.note is string && data.note.size() <= 240 &&
+        data.timestamp is string && data.timestamp.size() >= 10 && data.timestamp.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSkuLockFields(data) {
+      return data.keys().hasAll(['ownerId', 'productId', 'sku', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'productId', 'sku', 'createdAt']) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.productId) &&
+        isValidSku(data.sku) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidShopSettingsFields(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'shopName',
+          'currencySymbol',
+          'defaultReorderLevel',
+          'initialized',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'shopName',
+          'currencySymbol',
+          'defaultReorderLevel',
+          'initialized',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 80 &&
+        data.currencySymbol is string && data.currencySymbol in ['₹', '$', '€'] &&
+        data.defaultReorderLevel is int && data.defaultReorderLevel >= 0 &&
+        data.initialized is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Rules
+
+    match /products/{productId} {
+      allow get: if isVerifiedEmail() &&
+        isValidId(productId) &&
+        resource != null &&
+        existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedEmail() &&
+        existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedEmail() &&
+        isValidId(productId) &&
+        isValidProductFields(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        !exists(/databases/$(database)/documents/skuLocks/$(request.auth.uid + '__' + incoming().sku)) &&
+        existsAfter(/databases/$(database)/documents/skuLocks/$(request.auth.uid + '__' + incoming().sku));
+
+      allow update: if isVerifiedEmail() &&
+        isValidId(productId) &&
+        isValidProductFields(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Update catalog metadata (SKU and stock unchanged)
+          (
+            incoming().sku == existing().sku &&
+            incoming().stock == existing().stock &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'category',
+              'reorderLevel',
+              'unitPrice',
+              'imageUrl',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Update catalog metadata including SKU rename (atomic lock swap)
+          (
+            incoming().sku != existing().sku &&
+            incoming().stock == existing().stock &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'sku',
+              'category',
+              'reorderLevel',
+              'unitPrice',
+              'imageUrl',
+              'updatedAt'
+            ]) &&
+            !exists(/databases/$(database)/documents/skuLocks/$(request.auth.uid + '__' + incoming().sku)) &&
+            existsAfter(/databases/$(database)/documents/skuLocks/$(request.auth.uid + '__' + incoming().sku)) &&
+            !existsAfter(/databases/$(database)/documents/skuLocks/$(request.auth.uid + '__' + existing().sku))
+          ) ||
+          // Action 3: Atomic stock movement balance update
+          (
+            incoming().stock != existing().stock &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'stock',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedEmail() &&
+        isValidId(productId) &&
+        existing().ownerId == request.auth.uid &&
+        !existsAfter(/databases/$(database)/documents/skuLocks/$(request.auth.uid + '__' + existing().sku));
+    }
+
+    match /movements/{movementId} {
+      allow get: if isVerifiedEmail() &&
+        isValidId(movementId) &&
+        resource != null &&
+        existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedEmail() &&
+        existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedEmail() &&
+        isValidId(movementId) &&
+        isValidMovementFields(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/products/$(incoming().productId)) &&
+        getAfter(/databases/$(database)/documents/products/$(incoming().productId)).data.ownerId == request.auth.uid;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedEmail() &&
+        isValidId(movementId) &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    match /skuLocks/{skuLockId} {
+      allow get: if isVerifiedEmail() &&
+        isValidId(skuLockId) &&
+        (
+          (
+            resource == null &&
+            skuLockId.size() > request.auth.uid.size() + 2 &&
+            skuLockId[0 : request.auth.uid.size() + 2] == (request.auth.uid + '__') &&
+            isValidSku(skuLockId[request.auth.uid.size() + 2 : skuLockId.size()])
+          ) ||
+          (
+            resource != null &&
+            existing().ownerId == request.auth.uid
+          )
+        );
+
+      allow list: if isVerifiedEmail() &&
+        existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedEmail() &&
+        isValidId(skuLockId) &&
+        isValidSkuLockFields(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        skuLockId == (request.auth.uid + '__' + incoming().sku) &&
+        existsAfter(/databases/$(database)/documents/products/$(incoming().productId)) &&
+        getAfter(/databases/$(database)/documents/products/$(incoming().productId)).data.ownerId == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/products/$(incoming().productId)).data.sku == incoming().sku;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedEmail() &&
+        isValidId(skuLockId) &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    match /shopSettings/{userId} {
+      allow get: if isVerifiedEmail() &&
+        isValidId(userId) &&
+        userId == request.auth.uid;
+
+      allow list: if false;
+
+      allow create: if isVerifiedEmail() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidShopSettingsFields(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedEmail() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidShopSettingsFields(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'shopName',
+          'currencySymbol',
+          'defaultReorderLevel',
+          'initialized',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}
